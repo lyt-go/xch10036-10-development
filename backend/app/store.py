@@ -6,8 +6,9 @@ import json
 import os
 from pathlib import Path
 import sqlite3
+from typing import Any
 
-from app.seed import SEED_ROWS
+from app.seed import SEED_ROWS, LEDGER_SEED_ROWS
 
 
 class Store:
@@ -31,7 +32,7 @@ class Store:
                 "INSERT OR IGNORE INTO modules VALUES (?,?)",
                 [
                     (name, json.dumps(rows, ensure_ascii=False))
-                    for name, rows in SEED_ROWS.items()
+                    for name, rows in {**SEED_ROWS, **LEDGER_SEED_ROWS}.items()
                 ],
             )
 
@@ -47,8 +48,9 @@ class Store:
             try:
                 yield
                 db.execute(
-                    "UPDATE modules SET records=? WHERE name=?",
-                    (json.dumps(records, ensure_ascii=False), module),
+                    "INSERT INTO modules (name, records) VALUES (?, ?) "
+                    "ON CONFLICT(name) DO UPDATE SET records=excluded.records",
+                    (module, json.dumps(records, ensure_ascii=False)),
                 )
             finally:
                 self.active.reset(token)
@@ -87,6 +89,42 @@ class Store:
             row for row in self.rows(module)
             if str(row.get(field, "")) == value
         ]
+
+    def next_id(self, module: str) -> int:
+        """返回某模块下一条记录可用的自增 id。"""
+        return max((int(row.get("id", 0)) for row in self.rows(module)), default=0) + 1
+
+    def replace_module_rows(self, module: str, rows: list[dict[str, Any]]):
+        """整体写回某个 JSON 台账。
+
+        在动作事务内调用时复用当前事务连接，保证同一业务动作的多台账写入原子提交；
+        事务外调用时自行开启连接写入。
+        """
+        payload = json.dumps(rows, ensure_ascii=False)
+        active = self.active.get()
+        if active is not None:
+            db = active[0]
+            db.execute(
+                "INSERT INTO modules (name, records) VALUES (?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET records=excluded.records",
+                (module, payload),
+            )
+            return
+        with closing(self.connect()) as db, db:
+            db.execute(
+                "INSERT INTO modules (name, records) VALUES (?, ?) "
+                "ON CONFLICT(name) DO UPDATE SET records=excluded.records",
+                (module, payload),
+            )
+
+    def append_module_row(self, module: str, row: dict[str, Any]) -> dict[str, Any]:
+        """向 JSON 台账追加一条记录并持久化，返回写入的行。"""
+        rows = list(self.rows(module))
+        if not row.get("id"):
+            row["id"] = max((int(r.get("id", 0)) for r in rows), default=0) + 1
+        rows.append(row)
+        self.replace_module_rows(module, rows)
+        return row
 
     def add_cross_ref(self, source_module: str, source_id: int,
                       target_module: str, target_id: int, ref_type: str):
@@ -220,10 +258,13 @@ class Store:
     def overview(self):
         with closing(self.connect()) as db:
             modules = []
-            for key, encoded in db.execute(
-                "SELECT name, records FROM modules ORDER BY name"
-            ):
-                rows = json.loads(encoded)
+            # 运营概览只统计 20 个登记业务模块；代班交接、完工签认、封存待办等
+            # 辅助台账通过专用接口核对，不改变业务模块计数。
+            for key in self.module_names():
+                encoded = db.execute(
+                    "SELECT records FROM modules WHERE name=?", (key,)
+                ).fetchone()
+                rows = json.loads(encoded[0]) if encoded else []
                 modules.append(
                     dict(
                         name=key,

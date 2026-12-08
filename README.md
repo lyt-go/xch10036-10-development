@@ -77,3 +77,41 @@ npm run dev
 - 各模块的校验和状态流转位于对应的服务文件中。
 - 列表接口统一返回 `{ items, total, page, size }`，动作接口统一返回 `{ ok, message }`。
 - 状态流转只允许在 `app/services` 里改，路由层不做业务判断。
+
+## 代班交接与桥梁封存核对（P-8 完工责任链路）
+
+巡检任务的`指派技师`是固定登记值，不随代班调整改变其签认资格。在此基础上新增
+`delegation_handover`（代班交接凭据）台账，凭据必须带明确的接班日期窗口与检查部位，
+并关联具体巡检任务与桥梁；完工签认、完工签认台账（`completion_signoff`）和
+桥梁封存待办（`seal_todo`）由完工动作在同一事务内落账。
+
+关键规则（实现见 `backend/app/services/handover_domain.py`）：
+
+1. **授权完工**：`POST /api/inspection_task/{id}/actions`，动作 `完成任务`，
+   上下文支持扁平字段或 `context` 对象：`signer`（签收人）、`signed_at`（签认时间）、
+   `parts`（部位）、`idempotency_key`（幂等键）、`delegation_ref`（交接编号）。
+   - 签收人等于任务固定`指派技师`时直接受理，资格不受代班撤销/调整影响；
+   - 代班技师必须存在覆盖本桥、本任务、本人、签认时刻在接班窗口内且部位相符的
+     有效凭据；无凭据、已撤销、超窗、部位超范围、跨桥任务一律返回 `ok:false` 且不落账。
+2. **幂等采信**：同一 `idempotency_key` 的断线重试返回同一次完工签认（同一签认编号/
+   id），不新增签认；任务已关闭后用新键再次提交会被拒绝，不能获得第二份关闭权限。
+3. **代班撤销**：`POST /api/delegation_handover/{id}/actions`，动作 `撤销代班`
+   （别名 `撤销`），可带 `撤销时间`/`撤销原因`。撤销后该代班的历史签名仍保留在
+   封存待办中供档案员核对，但实时核验不再有效。
+4. **档案员封存核对**：`GET /api/seal-todo/bridge/{桥梁名称}`（等价路径
+   `/api/seal-todo?bridge=`、`/api/bridge_register/{id}/seal-todo`、
+   `/api/cross/bridge/{name}/seal-todo`，可选 `?at=YYYY-MM-DDTHH:MM:SS` 做确定性核对）
+   返回每个任务/部位的签认是否有效、已受理旧签名（签收人/部位/时间/凭据）、
+   失效原因以及尚欠签时的`负责接手人`（现行有效代班，否则回到固定指派技师）。
+   台账清单：`GET /api/seal-todos?bridge=`；任务签认溯源：
+   `GET /api/inspection_task/{id}/signoffs`。
+5. **封存拦截**：`POST /api/bridge_register/{id}/actions`，动作 `封存档案` 前执行
+   封存核对；任一应核部位仍欠有效签字时返回 `ok:false` 并给出阻断原因与接手人，
+   桥梁状态保持`已建档`；全部有效后才流转为`已封存`。
+
+前端在「代班交接」导航页维护凭据；巡检任务行的「完成任务」会弹出完工签认对话框
+（签收人/时间/部位/交接编号/幂等键），桥梁档案行的「封存核对」展示上述待办报告。
+
+场景与不变量的回归测试：`cd backend && .venv/bin/pytest tests/test_delegation_p8.py -q`
+（全套：`.venv/bin/pytest tests/ -q`）。
+

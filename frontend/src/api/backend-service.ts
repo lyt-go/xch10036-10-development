@@ -1,6 +1,6 @@
 import { request } from './client'
 import { moduleMeta } from '@/data/modules'
-import type { ActionResult, EntryRow, OverviewResult, PageResult } from '@/data/types'
+import type { ActionResult, EntryRow, OverviewResult, PageResult, SealTodoReport } from '@/data/types'
 
 export { moduleMeta }
 
@@ -38,11 +38,22 @@ export async function runAction(
   key: string,
   id: number,
   action: string,
+  context?: Record<string, string | number | boolean | undefined>,
 ): Promise<ActionResult> {
+  const body = context ? { action, context } : { action }
   const response = await request(`/api/${key}/${id}/actions`, {
     method: 'POST',
-    body: JSON.stringify({ action }),
+    body: JSON.stringify(body),
   })
+  return await response.json()
+}
+
+export async function fetchSealTodo(bridgeName: string, at?: string): Promise<SealTodoReport> {
+  const query = at ? `?at=${encodeURIComponent(at)}` : ''
+  const response = await request(
+    `/api/seal-todo/bridge/${encodeURIComponent(bridgeName)}${query}`,
+  )
+  if (!response.ok) throw new Error('桥梁封存待办读取失败')
   return await response.json()
 }
 

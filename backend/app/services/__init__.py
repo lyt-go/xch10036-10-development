@@ -22,6 +22,15 @@ from app.services.expansion_joint import ExpansionJointService
 from app.services.crack_monitor import CrackMonitorService
 from app.services.ai_model_config import AiModelConfigService
 from app.services.report_generate import ReportGenerateService
+from app.services.delegation_handover import (
+    CompletionSignoffService,
+    DelegationHandoverService,
+    SealTodoService,
+)
+
+DELEGATION_SERVICE = DelegationHandoverService()
+SIGNOFF_SERVICE = CompletionSignoffService()
+SEAL_TODO_SERVICE = SealTodoService()
 
 SERVICES: dict[str, BaseModuleService] = {
     "bridge_register": BridgeRegisterService(),
@@ -44,6 +53,25 @@ SERVICES: dict[str, BaseModuleService] = {
     "crack_monitor": CrackMonitorService(),
     "ai_model_config": AiModelConfigService(),
     "report_generate": ReportGenerateService(),
+    # 代班交接凭据（规范 key 与常见别名指向同一服务/同一台账）
+    "delegation_handover": DELEGATION_SERVICE,
+    "delegation": DELEGATION_SERVICE,
+    "handover": DELEGATION_SERVICE,
+    "handover_record": DELEGATION_SERVICE,
+    "delegation_record": DELEGATION_SERVICE,
+    "substitute_handover": DELEGATION_SERVICE,
+    "shift_handover": DELEGATION_SERVICE,
+    "proxy_handover": DELEGATION_SERVICE,
+    "代班交接": DELEGATION_SERVICE,
+    # 完工签认台账
+    "completion_signoff": SIGNOFF_SERVICE,
+    "signoff": SIGNOFF_SERVICE,
+    "signoffs": SIGNOFF_SERVICE,
+    "完工签认": SIGNOFF_SERVICE,
+    # 桥梁封存待办台账
+    "seal_todo": SEAL_TODO_SERVICE,
+    "seal_todos": SEAL_TODO_SERVICE,
+    "封存待办": SEAL_TODO_SERVICE,
 }
 
 

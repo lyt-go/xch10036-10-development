@@ -16,7 +16,7 @@ class LoadTestService(BaseModuleService):
     ACTION_RULES = {"开始试验": "试验中", "确认正常": "结果正常", "标记异常": "结果异常"}
     NEGATIVE_ACTIONS = []
 
-    def _post_action(self, entry, action):
+    def _post_action(self, entry, action, context=None):
         if action == "确认正常":
             on_load_test_result(entry, abnormal=False)
         elif action == "标记异常":
